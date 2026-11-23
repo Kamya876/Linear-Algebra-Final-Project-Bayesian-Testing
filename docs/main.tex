@@ -6,10 +6,10 @@
 \usepackage{float}
 \usepackage[hidelinks]{hyperref}
 \usepackage{enumitem}
-\graphicspath{{../figures/}{figures/}}
+\graphicspath{{figures/}}
 
-\title{DS5020 Final Project -- Iteration 2\\[3pt]\large Bayesian A/B Testing: Mathematical Foundations, Data and Simulation}
-\author{Kamya Kanara \and Rishita \and Vaibhavi}
+\title{DS5020 Final Project -- Iterations 2 and 3\\[3pt]\large Bayesian A/B Testing: Mathematical Foundations, Implementation, and Verification}
+\author{Kamya Kanara \and Rishita Chawla \and Vaibhavi}
 \date{Fall 2026}
 
 \newtheorem{proposition}{Proposition}
@@ -22,7 +22,7 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-This report develops the mathematical foundation for Bayesian A/B testing. We model a binary outcome in each group with a Binomial likelihood and a Beta prior, derive the Beta posterior and its moments, derive a Monte Carlo estimator for $P(p_B>p_A\mid\text{data})$ together with its standard error, and derive the pooled two-proportion $z$-test as a frequentist comparison. A known-truth simulation checks every derivation numerically, and the Cookie Cats randomized experiment is described as the real dataset. In the real data, \texttt{gate\_30} has higher observed retention than \texttt{gate\_40} for both day-one and day-seven outcomes; the day-seven difference is clear in both the Bayesian and frequentist analyses, while the day-one difference is not significant at the 5\% level.
+This report develops the mathematical foundation for Bayesian A/B testing and documents a from-scratch numerical implementation and independent verification in Iteration 3. We model a binary outcome in each group with a Binomial likelihood and a Beta prior, derive the Beta posterior and its moments, derive a Monte Carlo estimator for $P(p_B>p_A\mid\text{data})$ together with its standard error, and derive the pooled two-proportion $z$-test as a frequentist comparison. A known-truth simulation checks every derivation numerically, and the Cookie Cats randomized experiment is described as the real dataset. In the real data, \texttt{gate\_30} has higher observed retention than \texttt{gate\_40} for both day-one and day-seven outcomes; the day-seven difference is clear in both the Bayesian and frequentist analyses, while the day-one difference is not significant at the 5\% level.
 \end{abstract}
 
 \section{Project objective and scope}
@@ -48,6 +48,9 @@ $p_A^{(m)},p_B^{(m)}$ & $m$-th posterior draw for each group, $m=1,\dots,M$.\\
 $I_m$ & Indicator $\mathbb 1\{p_B^{(m)}>p_A^{(m)}\}\in\{0,1\}$.\\
 $q$ & The posterior probability $P(p_B>p_A\mid\text{data})\in[0,1]$.\\
 $\hat q$ & Monte Carlo estimate of $q$.\\
+$\mu_0$ & Prior mean $a/(a+b)$ for the Beta prior.\\
+$w$ & Data weight $n/(a+b+n)$ in the posterior-mean weighted average.\\
+$\alpha_{\mathrm{sig}}$ & Chosen significance level for a frequentist hypothesis test (here, $0.05$).\\
 $\hat p_{\mathrm{pool}}$ & Pooled proportion $(x_A+x_B)/(n_A+n_B)$.\\
 $SE_0$ & Null standard error of $\hat p_B-\hat p_A$.\\
 $z$ & Standardized test statistic; $\Phi$ is the standard normal CDF.\\
@@ -91,11 +94,11 @@ In the Cookie Cats data, one row is one player (one Bernoulli trial). Column \te
 \section{Assumptions}
 \begin{enumerate}[label=A\arabic*.]
 \item \textbf{Binary outcome.} Every trial is a 0/1 success indicator. If the outcome is miscoded or not binary the Binomial likelihood is wrong. \emph{Check:} the outcome columns have exactly two values (Table~\ref{tab:overview}).
-\item \textbf{Within-group independence.} Outcomes are independent within each arm. If players are repeated or clustered, the variance of $x_g$ exceeds $n_gp_g(1-p_g)$ and the posterior is too narrow. \emph{Check:} \texttt{userid} has no duplicates (0 found).
-\item \textbf{Common probability within an arm.} All players in arm $g$ share one $p_g$. If cohorts differ, $p_g$ is an average over cohorts and the Binomial variance is only approximate. \emph{Check (Iteration 3):} compare rates across available covariates such as \texttt{sum\_gamerounds} strata.
+\item \textbf{Within-group independence.} The Bernoulli outcomes are modeled as independent within each arm. A check for duplicate-free \texttt{userid}s (0 duplicates found) confirms that each player appears at most once, but it does not establish statistical independence; unobserved clustering or shared influences may remain. Dependence does not necessarily increase variance: its effect depends on the covariance structure, since $\Var(\sum_iY_i)=\sum_i\Var(Y_i)+2\sum_{i<j}\operatorname{Cov}(Y_i,Y_j)$. The independent-Bernoulli likelihood is therefore a modeling assumption, not a fact proved by the duplicate check.
+\item \textbf{Common probability within an arm.} The model treats players in arm $g$ as sharing one success probability $p_g$. If relevant player subgroups have different probabilities, $p_g$ is an aggregate rate and the simple Binomial model may be an approximation. \emph{Limitation:} \texttt{sum\_gamerounds} is measured after treatment assignment and may itself be affected by the assigned version; it cannot establish that the groups were comparable before treatment. Iteration 3 should examine genuinely pre-treatment covariates, if available, and treat post-assignment variables as outcomes or exploratory subgroup descriptors rather than baseline balance checks.
 \item \textbf{Random assignment, no interference.} Assignment is randomized and one player's version does not affect another's outcome; otherwise $p_B-p_A$ is confounded. \emph{Check:} the group sizes (44{,}700 vs.\ 45{,}489) differ by more than a fair 50/50 split would usually produce (sample-ratio test $z=2.63$, $p=0.0086$). This is a flag to investigate in Iteration 3 (for example, for differences in how installs were logged); it does not by itself show bias.
 \item \textbf{Independent arms.} No player is in both arms; otherwise $\Var(\hat p_B-\hat p_A)$ is not the sum of variances. \emph{Check:} unique \texttt{userid}s, each with one \texttt{version}.
-\item \textbf{Prior.} The $\Beta(a,b)$ prior has $a,b>0$ and is fixed before updating; with small $n$ the prior affects the posterior (weight $(a+b)/(a+b+n)$, Question~3). \emph{Check (Iteration 3):} repeat with other priors.
+\item \textbf{Prior.} Each arm has a $\Beta(a,b)$ prior with $a,b>0$, fixed before updating. The priors for $p_A$ and $p_B$ are assumed independent, so the joint prior factorizes as $\pi(p_A,p_B)=\pi(p_A)\pi(p_B)$. With small $n$ the prior affects the posterior (prior weight $(a+b)/(a+b+n)$, Question~3). \emph{Check (Iteration 3):} repeat with other prior choices and assess sensitivity.
 \item \textbf{Independent Monte Carlo draws.} The formula $\sqrt{q(1-q)/M}$ requires independent draws. \emph{Check:} draw directly from the Beta posteriors with a fixed seed and compare the empirical standard deviation of $\hat q$ with the formula (Section~\ref{sec:sim}).
 \item \textbf{Normal approximation.} The $z$-test needs large expected success and failure counts in both arms, roughly $n_g\hat p_{\rm pool}\ge10$ and $n_g(1-\hat p_{\rm pool})\ge10$; otherwise the normal tail probability is inaccurate. \emph{Check:} counts are in the hundreds or thousands in every cell here.
 \end{enumerate}
@@ -155,16 +158,41 @@ So the \emph{data weight} is $w=n/(a+b+n)$ and the \emph{prior weight} is $1-w=(
 \signoff{Rishita}{Kamya Kanara}
 
 \subsection{Question 4: Monte Carlo estimate is unbiased; its standard error}
-Let $p_A^{(m)},p_B^{(m)}$ ($m=1,\dots,M$) be independent draws from the two posteriors, $I_m=\mathbb 1\{p_B^{(m)}>p_A^{(m)}\}$, and $q=P(p_B>p_A\mid\text{data})$. Conditional on the data, the pairs are i.i.d., so the $I_m$ are i.i.d.\ Bernoulli with $\E[I_m]=P(p_B^{(m)}>p_A^{(m)}\mid\text{data})=q$ (expectation of an indicator is the probability of its event). Let $\hat q=M^{-1}\sum_mI_m$.
+Let $p_A^{(m)},p_B^{(m)}$ ($m=1,\dots,M$) be independent paired draws from the independent arm-specific posteriors, $I_m=\mathbb 1\{p_B^{(m)}>p_A^{(m)}\}$, and $q=P(p_B>p_A\mid\text{data})$. Define $\hat q=M^{-1}\sum_{m=1}^MI_m$.
 
-\emph{Unbiasedness.} By linearity of expectation, $\E[\hat q]=M^{-1}\sum_m\E[I_m]=M^{-1}\cdot Mq=q$.
-
-\emph{Variance.} Since $I_m^2=I_m$, $\E[I_m^2]=q$, so $\Var(I_m)=q-q^2=q(1-q)$. Because the $I_m$ are independent, the variance of the sum is the sum of the variances, and $\Var(cZ)=c^2\Var(Z)$:
+\begin{proposition}[Monte Carlo estimator for a posterior comparison]
+Conditional on the observed data, if the posterior draws are independent and identically distributed across $m$, then $\hat q$ is an unbiased estimator of $q$, with
 \[
-\Var(\hat q)=\frac1{M^2}\sum_{m=1}^M q(1-q)=\frac{q(1-q)}{M},\qquad
-SE(\hat q)=\sqrt{\frac{q(1-q)}M}\approx\sqrt{\frac{\hat q(1-\hat q)}M},
+\E[\hat q\mid\text{data}]=q,\qquad
+\Var(\hat q\mid\text{data})=\frac{q(1-q)}{M}.
 \]
-where the unknown $q$ is replaced by $\hat q$ (consistent by the law of large numbers). Hence $SE\propto M^{-1/2}$: quadrupling $M$ halves the error. (Independence of the draws is used in the variance step only; unbiasedness needs no independence.)
+Consequently, its Monte Carlo standard error is
+\[
+SE(\hat q)=\sqrt{\frac{q(1-q)}{M}}
+\approx \sqrt{\frac{\hat q(1-\hat q)}{M}}.
+\]
+\end{proposition}
+\begin{proof}
+For each draw index $m$, $I_m$ is an indicator of the event $p_B^{(m)}>p_A^{(m)}$. Therefore $I_m\mid\text{data}\sim\mathrm{Bernoulli}(q)$, since the expectation of an indicator equals the probability of its event. By linearity of conditional expectation,
+\[
+\E[\hat q\mid\text{data}]
+=\frac{1}{M}\sum_{m=1}^M\E[I_m\mid\text{data}]
+=\frac{1}{M}\sum_{m=1}^Mq=q.
+\]
+Thus $\hat q$ is unbiased. Also, $I_m^2=I_m$, so
+\[
+\Var(I_m\mid\text{data})
+=\E[I_m^2\mid\text{data}]-\E[I_m\mid\text{data}]^2
+=q-q^2=q(1-q).
+\]
+The draws are independent across $m$, hence the indicators are independent and their variances add. Using $\Var(cZ)=c^2\Var(Z)$ gives
+\[
+\Var(\hat q\mid\text{data})
+=\frac{1}{M^2}\sum_{m=1}^M q(1-q)
+=\frac{q(1-q)}{M}.
+\]
+Taking the square root gives the stated standard error. Since $q$ is unknown, replacing it by the consistent estimate $\hat q$ gives the reported plug-in Monte Carlo standard error. In particular, the standard error decreases at rate $M^{-1/2}$, so multiplying $M$ by four halves the standard error.
+\end{proof}
 \signoff{Vaibhavi}{Rishita}
 
 \subsection{Question 5: The pooled two-proportion \texorpdfstring{$z$}{z}-test}
@@ -206,7 +234,7 @@ All quantities are scalars, so no matrix sizes arise; costs are in scalar operat
 \end{enumerate}
 Total: $O(n_A+n_B+M)$ time.
 
-\section{Real dataset: Cookie Cats}
+\section{Real dataset: Cookie Cats}\label{sec:real-intro}
 \label{sec:real}
 We analyze the Cookie Cats randomized experiment \cite{cookiecats}: players were randomly shown the first gate at level 30 (A) or level 40 (B). Table~\ref{tab:overview} describes the file; the script is \texttt{src/real\_data.py}.
 \begin{table}[H]
@@ -300,7 +328,7 @@ $M$ & Empirical SD of $\hat q$ & $\sqrt{q(1-q)/M}$\\
 \textbf{What the simulation confirms, one derivation at a time.}
 \begin{itemize}[nosep]
 \item \emph{Q1--Q2 (likelihood, conjugacy):} both 95\% intervals from the $\Beta(1+x_g,\,1+n-x_g)$ posteriors contain the true rate, and the posterior means (0.0928, 0.1218) are close to 0.10 and 0.12.
-\item \emph{Q3 (moments, weighted average):} the direct mean and the weighted average $(1-w)\mu_0+w\hat p$ agree to 10 decimals, and the variance formula matches the sample variance of the draws to 3 significant figures.
+\item \emph{Q3 (moments, weighted average):} the direct mean and the weighted average $(1-w)\mu_0+w\hat p$ agree to 10 decimals, and the formula-based and sample variance estimates closely agree.
 \item \emph{Q4 (Monte Carlo):} $\hat q=0.98189$ is $0.57$ standard errors from the numerical-integral value $0.98213$, and the empirical SD of $\hat q$ follows $\sqrt{q(1-q)/M}$ across $M=100,1000,10000$ (Figure~\ref{fig:se}).
 \item \emph{Q5 ($z$-test):} the Type-I error 0.0425 is within 1.5 Monte Carlo SEs of 0.05, and the simulated power 0.321 is within about 2.2 SEs of the large-sample power 0.298; the test is under-powered at $n=1000$ for a 2-point difference.
 \end{itemize}
@@ -323,9 +351,377 @@ Each question above ends with its owner and checker; every member can explain ev
 \section{Conclusion}
 The known-truth simulation agrees with the Beta--Binomial update, the posterior moments, the weighted-average identity, the Monte Carlo estimator and its standard error, and the pooled $z$-test. In Cookie Cats, \texttt{gate\_30} has a slightly higher day-one retention rate; the evidence is not conclusive at 5\% ($p=0.074$). For day seven, \texttt{gate\_30} is higher and both analyses give strong evidence ($P(p_B>p_A\mid\text{data})=0.08\%$, $p=0.0016$). These results describe retention in this dataset and do not explain why the groups differ. The group sizes are somewhat unbalanced ($p=0.0086$ for a 50/50 split), so Iteration 3 should examine assignment and logging, prior sensitivity and player subgroups. The Bayesian posterior probability and the frequentist $p$-value should not be interchanged.
 
-\begin{thebibliography}{9}
-\bibitem{gelman2013} A.~Gelman, J.~B.~Carlin, H.~S.~Stern, D.~B.~Dunson, A.~Vehtari, D.~B.~Rubin. \emph{Bayesian Data Analysis}, 3rd ed., CRC Press, 2013 (Beta--Binomial conjugacy, Ch.~2).
-\bibitem{casella2002} G.~Casella and R.~L.~Berger. \emph{Statistical Inference}, 2nd ed., Duxbury, 2002 (central limit theorem, tests for proportions).
-\bibitem{cookiecats} Cookie Cats mobile-game A/B test, Kaggle dataset (\texttt{cookie\_cats.csv}).
-\end{thebibliography}
+
+
+\clearpage
+\part*{Iteration 3: Implementation and Numerical Verification}
+\addcontentsline{toc}{part}{Iteration 3: Implementation and Numerical Verification}
+
+\section{Iteration 3 Overview}
+
+Iteration 3 focuses on implementing the Bayesian A/B testing
+methods developed in Iteration 2, verifying their numerical
+accuracy, and evaluating their performance on simulated and
+real-world data.
+
+The main goal is to move beyond mathematical derivations
+and demonstrate that our methods work correctly in practice.
+We implement the core statistical calculations from scratch
+using NumPy and compare our results with established SciPy
+functions to check their accuracy.
+
+This report begins with a small worked example to show
+how Bayesian A/B testing works step by step. We calculate
+posterior distributions, posterior means and variances,
+the probability that one group performs better than the
+other, and a frequentist two-proportion z-test.
+
+Next, we use simulated data where the true conversion
+probabilities are known. This allows us to measure
+estimation errors, study how accuracy improves with
+larger sample sizes, and verify our calculations against
+independent numerical methods. We also examine a
+stress-test scenario in which users appear in both
+experimental groups, violating an important assumption.
+
+Finally, we apply the same methods to the Cookie Cats
+dataset, comparing 1-day and 7-day player retention
+between the two experimental groups. We examine data
+quality, verify the numerical results, and discuss
+the assumptions and limitations of our analysis.
+
+The report also includes the Iteration 3 mathematical
+questions, numerical verification tables, simulation
+results, an error convergence plot, team contributions
+and independent checking, and a final discussion of
+the findings.
+
+\subsection{Implementation Files}
+
+The implementation is organized into the following
+Python files:
+
+\begin{itemize}
+    \item \texttt{src/methods.py}: one \texttt{my\_*} function per algorithm step (NumPy only), with the equation it computes written above each function.
+    \item \texttt{src/simulate.py}: \texttt{simulate\_ab(n, seed)} returns the simulated counts together with the true parameters; same model and seed as Iteration 2.
+    \item \texttt{src/small\_example.py}: the small worked example, every step printed, exact values with \texttt{fractions.Fraction}.
+    \item \texttt{src/check\_simulation.py}: simulation test (truth and library comparisons, error against $n$, Monte Carlo SE, null rejection, stress tests, prior sensitivity, assumption checks).
+    \item \texttt{src/run\_real.py}: Cookie Cats cleaning log, analysis, library comparison and assumption checks.
+    \item \texttt{src/verify.py}, \texttt{src/library\_checks.py}, \texttt{src/make\_verification\_table.py}: the \texttt{report()} helper, the SciPy reference implementations (used only for checking) and the verification-table builder.
+\end{itemize}
+
+
+% End here
+\section{Iteration 3 -- Math Questions}
+\subsection{Question 1: Posterior distributions, means, and variances}
+For the new worked example, group A has $x_A=3$ clicks in $n_A=10$ visits, and group B has $x_B=5$ clicks in $n_B=10$ visits. We use independent uniform priors $p_A,p_B\sim\Beta(1,1)$. By Beta--Binomial conjugacy,
+\begin{align*}
+p_A\mid x_A,n_A&\sim\Beta(1+3,1+10-3)=\boxed{\Beta(4,8)},\\
+p_B\mid x_B,n_B&\sim\Beta(1+5,1+10-5)=\boxed{\Beta(6,6)}.
+\end{align*}
+For $p\sim\Beta(\alpha,\beta)$,
+\[
+\E[p]=\frac{\alpha}{\alpha+\beta},\qquad
+\Var(p)=\frac{\alpha\beta}{(\alpha+\beta)^2(\alpha+\beta+1)}.
+\]
+Consequently,
+\begin{align*}
+\E[p_A\mid\text{data}]&=\frac4{12}=\boxed{\frac13\approx0.333333},&
+\Var(p_A\mid\text{data})&=\frac{4\cdot8}{12^2\cdot13}=\boxed{\frac{2}{117}\approx0.017094},\\
+\E[p_B\mid\text{data}]&=\frac6{12}=\boxed{\frac12=0.500000},&
+\Var(p_B\mid\text{data})&=\frac{6\cdot6}{12^2\cdot13}=\boxed{\frac1{52}\approx0.019231}.
+\end{align*}
+These exact fractions provide a hand-check of the posterior-moment implementation. The prior adds one pseudo-success and one pseudo-failure to each arm.
+
+\signoff{Rishita}{Kamya}
+
+\subsection{Question 2: Monte Carlo estimate of $P(p_B>p_A\mid\mathrm{data})$}
+Draw $M=100{,}000$ independent pairs $p_A^{(m)}\sim\Beta(4,8)$ and $p_B^{(m)}\sim\Beta(6,6)$. For $I_m=\mathbb{1}\{p_B^{(m)}>p_A^{(m)}\}$,
+\[
+\hat q=\frac1M\sum_{m=1}^M I_m,\qquad
+\widehat{SE}_{MC}=\sqrt{\frac{\hat q(1-\hat q)}M}.
+\]
+The seeded run returned
+\[
+\boxed{\hat q=0.805370},\qquad
+\boxed{\widehat{SE}_{MC}=0.001252}.
+\]
+Thus the posterior assigns approximately $80.5\%$ probability to B having the higher success probability. This is a posterior probability, not a frequentist $p$-value.
+
+\signoff{Rishita}{Kamya}
+
+\subsection{Question 3: Two-proportion $z$-test and interpretation}
+The observed rates are $\hat p_A=3/10=0.3$ and $\hat p_B=5/10=0.5$. Under $H_0:p_A=p_B$, the pooled rate is
+\[
+\hat p_{\mathrm{pool}}=\frac{3+5}{10+10}=0.4.
+\]
+The standard error under the null and test statistic are
+\begin{align*}
+SE_0&=\sqrt{0.4(0.6)\left(\frac1{10}+\frac1{10}\right)}=\sqrt{0.048}\approx0.219089,\\
+z&=\frac{0.5-0.3}{\sqrt{0.048}}=\boxed{0.912871}.
+\end{align*}
+The two-sided normal-approximation $p$-value is
+\[
+\boxed{p_{\mathrm{two\text{-}sided}}=2\bigl[1-\Phi(|z|)\bigr]\approx0.361310}.
+\]
+At $\alpha=0.05$ we do not reject equality of the proportions. This does not contradict the Bayesian $P(p_B>p_A\mid\text{data})\approx0.805$: the methods answer different questions. Because the example has only ten visits per arm, the normal approximation is also relatively rough; the assignment nevertheless requests this $z$-test.
+
+\signoff{Rishita}{Kamya}
+
+\subsection{Question 4: Independent grid integration}
+With independent posteriors, the exact target probability can be written as
+\[
+q=P(p_B>p_A\mid\text{data})
+=\int_0^1 f_B(y)\left[\int_0^y f_A(x)\,dx\right]dy
+=\int_0^1 f_B(y)F_A(y)\,dy.
+\]
+Our \texttt{my\_grid\_probability} evaluates Beta densities on a uniform grid and uses cumulative trapezoidal integration for $F_A$ followed by trapezoidal integration of $f_BF_A$. With 10,001 grid points, the result is $0.8065015429$. Independently, SciPy's adaptive quadrature gives $0.8065015480$:
+\begin{table}[H]\centering
+\caption{Small-example probability verification.}
+\begin{tabular}{lr}\toprule
+Method & $P(p_B>p_A\mid\mathrm{data})$\\\midrule
+Custom grid & 0.8065015429\\
+SciPy adaptive quadrature & 0.8065015480\\
+Monte Carlo ($M=100{,}000$) & 0.8053700000\\
+Absolute grid--quadrature difference & $5.04\times10^{-9}$\\
+Monte Carlo SE & 0.001252\\
+Monte Carlo discrepancy / SE & 0.904\\\bottomrule
+\end{tabular}
+\end{table}
+The grid--quadrature error is below $10^{-6}$; the Monte Carlo result is within three estimated standard errors of the quadrature result.
+
+\signoff{Rishita}{Kamya}
+
+\subsection{Question 5: Cookie Cats real-data analysis and data checks}
+The real dataset is \texttt{data/cookie\_cats.csv}. We define A as \texttt{gate\_30} and B as \texttt{gate\_40}. Each \texttt{userid} is checked for duplicate rows and membership in more than one group; both counts are zero. There are no missing values in the required fields, and both retention columns contain binary outcomes.
+\begin{table}[H]\centering
+\caption{Real-data integrity and allocation.}
+\begin{tabular}{lr}\toprule
+Check & Result\\\midrule
+Total observations & 90,189\\
+Group A: \texttt{gate\_30} & 44,700\\
+Group B: \texttt{gate\_40} & 45,489\\
+A/B group-size ratio & 0.9827\\
+Duplicate user IDs & 0\\
+Users appearing in both groups & 0\\
+Missing required values & 0\\\bottomrule
+\end{tabular}
+\end{table}
+The assignment's Bayesian, Monte Carlo, credible-interval, and two-proportion $z$-test methods were applied separately to day-one and day-seven retention.
+\begin{table}[H]\centering\small
+\caption{Iteration 3 Cookie Cats results (B minus A).}\label{tab:iter3real}
+\begin{tabular}{lrr}\toprule
+Quantity & Day 1 & Day 7\\\midrule
+A retained / total & 20,034 / 44,700 & 8,502 / 44,700\\
+B retained / total & 20,119 / 45,489 & 8,279 / 45,489\\
+Observed rate A & 0.448188 & 0.190201\\
+Observed rate B & 0.442283 & 0.182000\\
+Posterior mean A & 0.448190 & 0.190215\\
+Posterior mean B & 0.442285 & 0.182014\\
+Posterior variance A & 0.00000553 & 0.00000345\\
+Posterior variance B & 0.00000542 & 0.00000327\\
+MC $P(p_B>p_A\mid\mathrm{data})$ & 0.037000 & 0.000890\\
+MC standard error & 0.000597 & 0.000094\\
+95\% credible interval for $p_B-p_A$ & $[-0.012376,\ 0.000577]$ & $[-0.013288,\ -0.003113]$\\
+Two-proportion $z$ & $-1.784086$ & $-3.164359$\\
+Two-sided $p$-value & 0.074410 & 0.001554\\\bottomrule
+\end{tabular}
+\end{table}
+For day one, the two-sided $p$-value exceeds 0.05 and the credible interval for B--A crosses zero. For day seven, the $p$-value is below 0.05 and the interval is entirely negative, favoring A (\texttt{gate\_30}). The observed differences are associations within the randomized experiment and do not by themselves identify a mechanism.
+
+\textbf{Monte Carlo values in Iteration 2 and Iteration 3.} Section~\ref{sec:real-intro} (Iteration 2) and Table~\ref{tab:iter3real} (Iteration 3) report slightly different Monte Carlo values (for example $\hat q=0.000805$ versus $0.000890$ for day seven). Both use seed 0, but Iteration 2 drew its interval and $\hat q$ from one random stream with $M=200{,}000$, while Iteration 3 draws $\hat q$ ($M=100{,}000$) and the interval ($M=200{,}000$) from separate streams. The differences are within the stated Monte Carlo standard errors; the deterministic quantities (posterior means, variances, $z$, $p$) are identical.
+\signoff{Rishita}{Vaibhavi}
+
+
+
+\section{Implementation and independent numerical verification}
+\subsection{From-scratch methods and library comparisons}
+Each numbered step of the Iteration 2 algorithm is one function in \texttt{src/methods.py}: the posterior update $(\alpha,\beta)=(a+x,b+n-x)$, the closed-form moments, the Monte Carlo estimator $\hat q$ with its standard error, the equal-tail credible interval, the pooled $z$-test, the Beta density and trapezoidal integration, the grid probability $\int_0^1 f_B(y)F_A(y)\,dy$, the sample-ratio test and the normal-approximation count check. Only NumPy and the standard library are used. SciPy appears only in \texttt{src/library\_checks.py}, as the reference: \texttt{scipy.stats.beta} (moments), \texttt{scipy.integrate.quad} (probability), \texttt{scipy.stats.chi2\_contingency} without continuity correction (for a $2\times2$ table $\chi^2=z^2$, so it reproduces the pooled $z$-test) and exact root-finding on the CDF of $p_B-p_A$ (credible interval).
+
+Table~\ref{tab:verification} (Section~\ref{sec:vtable}) lists every comparison with its tolerance. Two kinds of comparison are made and the tolerance depends on the kind. Deterministic formulas computed from the same data (posterior moments, $z$, $p$, grid integral) must agree with the library at rounding level or at the stated quadrature tolerance. Monte Carlo quantities cannot agree at rounding level; they are compared in standard errors (limit 3), and the interval endpoints in three Monte Carlo standard errors of a sample quantile.
+
+\subsection{Simulation with known truth}
+The simulation is the Iteration 2 model: $p_A=0.10$, $p_B=0.12$, $n_A=n_B=1000$, uniform $\Beta(1,1)$ priors, \texttt{numpy.random.default\_rng(0)}, with $x_A\sim\mathrm{Binomial}(n,p_A)$ drawn first and $x_B\sim\mathrm{Binomial}(n,p_B)$ second. It gives $x_A=92$ and $x_B=121$, the same realization as in Iteration 2 (the script asserts this). Hence
+\[
+\begin{array}{ll}
+\E[p_A\mid\mathrm{data}]=93/1002=0.092814,&
+\E[p_B\mid\mathrm{data}]=122/1002=0.121756,\\
+|\E[p_A\mid\mathrm{data}]-0.10|=0.78\text{ posterior SD},&
+|\E[p_B\mid\mathrm{data}]-0.12|=0.17\text{ posterior SD}.
+\end{array}
+\]
+Both errors are well inside the 3-standard-error criterion. The Monte Carlo estimate is $\hat q=0.981890$ ($\widehat{SE}=0.000422$), the pooled test gives $z=2.1021$, $p=0.0355$, and the 95\% credible interval for $p_B-p_A$ is $[0.001846,\,0.056096]$.
+
+\textbf{Reproducibility note.} An earlier draft of the Iteration 3 generator drew $n$ Bernoulli outcomes per arm and produced $x_A=96$, $x_B=118$, which did not match the Iteration 2 report. The cause was the sequence of random-number calls (\texttt{binomial(1, p, size=n)} versus \texttt{binomial(n, p)}). The generator now uses the Iteration 2 calls, so both iterations use the same data and every Iteration 2 number can be compared with Iteration 3 directly.
+
+\subsection{Grid, quadrature, and Monte Carlo verification on the simulation}
+\begin{table}[H]\centering
+\caption{Known-truth simulation probability verification ($x_A=92$, $x_B=121$).}
+\begin{tabular}{lr}\toprule
+Method or diagnostic & Result\\\midrule
+Custom grid ($10{,}001$ points on $[0,1]$) & 0.9821312628\\
+SciPy adaptive quadrature & 0.9821316675\\
+Custom Monte Carlo ($100{,}000$ draws) & 0.9818900000\\
+Monte Carlo SE & 0.0004220000\\
+Grid absolute error vs quadrature & $4.05\times10^{-7}$\\
+Monte Carlo discrepancy / SE & 0.57\\\bottomrule
+\end{tabular}
+\end{table}
+The grid error is below the $10^{-6}$ tolerance and the Monte Carlo estimate is within three standard errors of the quadrature value.
+
+\subsection{Sample-size scaling and error-convergence plot}
+For each $n$ the simulation was repeated with seeds $0,\dots,499$ and the root-mean-square error (RMSE) of the posterior mean against the true rate was computed. A line fitted to $\log\mathrm{RMSE}$ against $\log n$ has slope $-0.511$ for group A and $-0.498$ for group B, matching the theoretical $-1/2$ ($\mathrm{SD}(\hat p)=\sqrt{p(1-p)/n}$). The column ``seed-0 error'' shows the error of the single seed-0 run in posterior standard deviations; it never exceeds $1.38$ and so stays inside the 3-standard-error criterion at every $n$.
+\begin{table}[H]\centering\small
+\caption{Error against the truth (500 repetitions per $n$) and the seed-0 error in posterior SDs.}
+\begin{tabular}{rrrrr}\toprule
+$n$ per group & RMSE (A) & RMSE (B) & seed-0 error (A) & seed-0 error (B)\\\midrule
+50 & 0.045282 & 0.044669 & 0.74 & 0.11\\
+100 & 0.031047 & 0.031349 & 0.56 & 0.40\\
+300 & 0.017702 & 0.018671 & 0.52 & 0.96\\
+500 & 0.013928 & 0.014154 & 0.26 & 1.38\\
+1{,}000 & 0.009931 & 0.010443 & 0.78 & 0.17\\
+3{,}000 & 0.005498 & 0.005704 & 1.34 & 0.15\\
+5{,}000 & 0.004327 & 0.004523 & 1.28 & 0.12\\
+10{,}000 & 0.002951 & 0.003213 & 1.27 & 0.12\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]\centering
+\includegraphics[width=0.82\textwidth]{error_convergence.png}
+\caption{Log--log plot of the posterior-mean RMSE against $n$ (500 repetitions per $n$), with the $\sqrt{p(1-p)/n}$ reference line. Generated by \texttt{src/check\_simulation.py}, saved in \texttt{figures/}.}\label{fig:iter3convergence}
+\end{figure}
+
+\subsection{Monte Carlo standard error (assumption A7)}
+With the simulated posteriors and $q=0.98213$ (quadrature), the standard deviation of $\hat q$ over 300 independent seeds follows $\sqrt{q(1-q)/M}$:
+\begin{table}[H]\centering\small
+\begin{tabular}{rrr}\toprule
+$M$ & Empirical SD of $\hat q$ & $\sqrt{q(1-q)/M}$\\\midrule
+100 & 0.01286 & 0.01325\\
+1{,}000 & 0.00427 & 0.00419\\
+10{,}000 & 0.00130 & 0.00132\\\bottomrule
+\end{tabular}
+\end{table}
+The worst relative gap is 2.9\%.
+
+\subsection{Null rejection-frequency check}
+To verify the frequentist test under the null, we generated 1,000 experiments with $p_A=p_B=0.10$, $n_A=n_B=1000$, and a generator seed of 0, rejecting $H_0$ when the two-sided $p$-value was below 0.05. There were 49 rejections:
+\[
+\widehat{P}(\mathrm{reject}\mid H_0)=\frac{49}{1000}=\boxed{0.049=4.9\%}.
+\]
+This is within the acceptance range $5\%\pm1.4\%$ ($3.6\%$ to $6.4\%$). It is an empirical calibration check, not proof that the test is valid under every data-generating process.
+
+\subsection{Stress tests}
+\textbf{Degenerate counts.} Zero successes in both arms, all successes in both arms, and $1/100$ versus $99/100$ give valid posteriors (means in $[0,1]$, nonnegative variances, $\hat q\approx0.5$ in the two symmetric cases and $1.0$ for the extreme difference). The $z$-test is undefined when the pooled proportion is 0 or 1 ($SE_0=0$); the function raises an error instead of returning a number.
+
+\textbf{Users in both arms (assumption A5).} The simulation puts $m$ users in both arms, and each shared user contributes the \emph{same} 0/1 outcome to both arms. Then $\hat p_A$ and $\hat p_B$ are positively correlated, $\mathrm{Cov}(\hat p_A,\hat p_B)=m\,p(1-p)/n^2$, and
+\[
+\mathrm{Var}(\hat p_B-\hat p_A)=\frac{2p(1-p)}{n}\Bigl(1-\frac{m}{n}\Bigr),
+\]
+so the independent-arm standard error $\sqrt{2p(1-p)/n}$ is too large by the factor $1/\sqrt{1-m/n}$. The estimates $\hat p_A,\hat p_B$ are still unbiased, but the uncertainty is overstated: the naive $z$ has variance $1-m/n<1$, and a test with nominal level 5\% rejects with probability $2\{1-\Phi(1.96/\sqrt{1-m/n})\}$. With 10{,}000 simulated experiments under $H_0$ ($p=0.10$, $n=1000$):
+\begin{table}[H]\centering\small
+\caption{Effect of users shared between the arms (10{,}000 experiments, $H_0$ true).}
+\begin{tabular}{rrrrrr}\toprule
+Shared users $m$ & Overlap & $\mathrm{SD}/\text{naive SE}$ & Theory $\sqrt{1-m/n}$ & False-positive rate & Theory\\\midrule
+0 & 0\% & 1.001 & 1.000 & 0.0492 & 0.0500\\
+100 & 10\% & 0.941 & 0.949 & 0.0370 & 0.0388\\
+500 & 50\% & 0.709 & 0.707 & 0.0057 & 0.0056\\\bottomrule
+\end{tabular}
+\end{table}
+The duplicate-assignment check (users present in both arms) fails for $m=100$ and $m=500$, as it should. The simulation confirms the formula: the independent-arm analysis becomes conservative (false-positive rate 3.7\% at 10\% overlap and 0.6\% at 50\% overlap instead of 5\%), and the same overstated uncertainty makes the Bayesian posterior for $p_B-p_A$ too wide. The correct remedy depends on the design: prevent cross-arm assignment, or analyze repeated or paired users explicitly.
+
+\textbf{Prior sensitivity (assumption A6).} The posterior probability $P(p_B>p_A\mid\text{data})$ (Monte Carlo, $M=100{,}000$) for five priors:
+\begin{table}[H]\centering\small
+\caption{Prior sensitivity in the simulation. SE $\le 0.0016$ in every row.}
+\begin{tabular}{lcccc}\toprule
+Prior & \multicolumn{2}{c}{$n=1000$ per group} & \multicolumn{2}{c}{$n=50$ per group}\\
+ & mean $p_A$ & $P(p_B>p_A)$ & mean $p_A$ & $P(p_B>p_A)$\\\midrule
+$\Beta(1,1)$ & 0.0928 & 0.9819 & 0.1346 & 0.3796\\
+$\Beta(0.5,0.5)$ & 0.0924 & 0.9821 & 0.1275 & 0.3768\\
+$\Beta(1,9)$ & 0.0921 & 0.9819 & 0.1167 & 0.3817\\
+$\Beta(10,90)$ & 0.0927 & 0.9779 & 0.1067 & 0.4224\\
+$\Beta(50,50)$ & 0.1291 & 0.9616 & 0.3733 & 0.4503\\\bottomrule
+\end{tabular}
+\end{table}
+With $n=1000$ the first four priors give nearly the same answer; only the strongly informative $\Beta(50,50)$ (prior weight $(a+b)/(a+b+n)=9\%$ on a mean of 0.5, far from the truth) moves the posterior mean. With $n=50$ the prior matters much more (prior weight 67\% for $\Beta(50,50)$), as the weighted-average formula of Question~3 predicts.
+
+\textbf{Real-data prior sensitivity.} On Cookie Cats, $P(p_B>p_A\mid\text{data})$ for $\Beta(1,1)$, $\Beta(0.5,0.5)$, $\Beta(10,90)$ and $\Beta(200,200)$ ranges over $0.0370$--$0.0375$ (day one) and $0.00089$--$0.00092$ (day seven); with $n\approx45{,}000$ per arm the prior has no practical influence.
+
+\subsection{Real-data results and library comparison}
+\textbf{Cleaning record.} \texttt{src/run\_real.py} loads \texttt{data/cookie\_cats.csv} (90{,}189 rows, 5 columns) and writes \texttt{docs/real\_data\_cleaning\_log.txt}. It checks for missing values in the four analysis columns (0, none removed), duplicate \texttt{userid}s (0, none removed), users in both groups (0), versions other than \texttt{gate\_30}/\texttt{gate\_40} (0), and converts the two retention columns from True/False to 1/0. One player has more than 10{,}000 game rounds; \texttt{sum\_gamerounds} is not used for the binary outcomes, so this row is kept. There is no train/test split because the analysis estimates a parameter of a randomized experiment rather than a predictive model. The final analysis set is all 90{,}189 rows.
+
+\textbf{Library comparison.}
+\begin{table}[H]\centering\footnotesize
+\caption{Comparison of the from-scratch results with the library on Cookie Cats (D1 = day one, D7 = day seven).}
+\begin{tabular}{@{}l p{4.1cm} p{3.1cm} p{3.1cm} p{2.6cm}@{}}\toprule
+ & Quantity & Custom & Library & Difference\\\midrule
+D1 & $P(p_B>p_A)$, grid (window) vs quad & 0.03720607 & 0.03720603 & $4.2\times10^{-8}$\\
+D1 & $P(p_B>p_A)$, MC vs quad & 0.037000 & 0.03720603 & 0.35 SE\\
+D1 & $z$, $p$ vs \texttt{chi2\_contingency} & $-1.784086$; 0.07440966 & same & $1.9\times10^{-14}$\\
+D1 & 95\% interval, MC vs exact & $[-0.012376,\,0.000577]$ & $[-0.012392,\,0.000582]$ & $1.6\times10^{-5}$ (tol $6\times10^{-5}$)\\
+D7 & $P(p_B>p_A)$, grid vs quad & 0.00077734 & 0.00077734 & $2.9\times10^{-9}$\\
+D7 & $P(p_B>p_A)$, MC vs quad & 0.000890 & 0.00077734 & 1.19 SE\\
+D7 & $z$, $p$ vs \texttt{chi2\_contingency} & $-3.164359$; 0.00155425 & same & $9.3\times10^{-15}$\\
+D7 & 95\% interval, MC vs exact & $[-0.013288,\,-0.003113]$ & $[-0.013282,\,-0.003121]$ & $8.7\times10^{-6}$ (tol $5\times10^{-5}$)\\\bottomrule
+\end{tabular}
+\end{table}
+The posterior moments are the same closed-form expressions as in the library, so zero difference is the expected result and not an independent test; the independent tests are the grid-versus-quadrature, Monte Carlo-versus-quadrature and interval-versus-exact comparisons. The real-data grid integrates over the window (mean $\pm12$ posterior SDs) because the posteriors are only about $0.0024$ wide; with a full $[0,1]$ grid of $10{,}001$ points the day-one error is $1.1\times10^{-5}$, above the $10^{-6}$ tolerance, because the grid spacing ($10^{-4}$) is not small compared with the posterior width. The window version gives $4.2\times10^{-8}$.
+
+\section{Assumption checks and limitations}\label{sec:assumptions3}
+Each Iteration 2 assumption was checked on the simulated data first (where it holds by construction, so the check should pass) and then on Cookie Cats.
+\begin{table}[H]\centering\small
+\caption{Assumption checks (Iteration 2 numbering).}
+\begin{tabular}{p{3.2cm}p{3.9cm}p{3.9cm}p{3.6cm}}\toprule
+Assumption & Simulation (by construction) & Cookie Cats & Verdict\\\midrule
+A1 binary outcome & counts valid, $0\le x\le n$: pass & both retention columns take only 0/1: pass & holds\\
+A2 independent users & Bernoulli draws: holds & not testable from the CSV (unique ids do not prove independence) & assumed\\
+A3 common probability within an arm & fixed $p_A,p_B$: holds & not testable; $\texttt{sum\_gamerounds}$ is measured after assignment, so it is not a baseline check & assumed\\
+A4 randomized 50/50 split & equal sizes: SRM $p=1.00$ & 44{,}700 vs 45{,}489; SRM $z=-2.627$, $p=0.0086$ (library $\chi^2$ agrees) & \textbf{flag}\\
+A5 independent arms & separate draws: pass & 0 duplicate ids, 0 users in both arms & holds\\
+A6 prior & five priors tried (above) & four priors tried: no practical effect & robust\\
+A7 independent MC draws & empirical SD matches $\sqrt{q(1-q)/M}$ (2.9\% gap) & same code & holds\\
+A8 normal approximation & min.\ expected count 106 & min.\ expected count 19{,}901 (day 1), 8{,}317 (day 7) & holds\\\bottomrule
+\end{tabular}
+\end{table}
+\textbf{The sample-ratio flag.} A 50/50 allocation would give $n_A=n_B=45{,}094.5$ in expectation; the observed 44{,}700 versus 45{,}489 is $2.63$ standard deviations from that ($p=0.0086$). This test uses only the group sizes. It shows that the observed split is unlikely under a fair coin, which is a reason to ask how installs were assigned and logged; it does not show that the retention comparison is biased, and it does not change the arithmetic of any method in this report. We therefore report the results as conditional on the assignment mechanism being as described.
+
+\textbf{Other limitations.} Independence between distinct users, the real randomization mechanism, a stable retention probability within an arm, and the absence of repeated exposure cannot be verified from the CSV. Day-one and day-seven retention come from the same players (3{,}599 players are retained on day 7 but not on day 1, so the two outcomes are not independent experiments), and the two analyses should not be combined as if they were. The uniform $\Beta(1,1)$ prior is a modeling choice; the sensitivity analysis above shows it does not matter at this sample size.
+
+\section{Verification table}\label{sec:vtable}
+\input{verification_table.tex}
+
+\section{Reproducibility and deliverables}
+Run from the repository root after \texttt{pip install -r requirements.txt}, with \texttt{data/cookie\_cats.csv} in place:
+\begin{verbatim}
+python src/small_example.py
+python src/check_simulation.py
+python src/run_real.py
+python src/make_verification_table.py
+\end{verbatim}
+All random numbers come from \texttt{numpy.random.default\_rng(0)} (or a documented seed); the verification table is rebuilt from the scripts' own output. The code is on GitHub branch \texttt{iteration3}; the Overleaf project holds \texttt{main.tex}, \texttt{verification\_table.tex} and the figures. Each student submits the GitHub and read-only Overleaf links on Canvas.
+
+\section{Iteration 3 team leadership, ownership, and checking}
+\textbf{Project leader: Rishita Chawla.} Leadership rotated from Kamya Kanara in Iteration 2 to Rishita Chawla in Iteration 3. The leader coordinates progress, makes sure the numerical checks and report are complete, and presents at the check-in. Leadership is separate from the ownership of each derivation or code component. Owners and checkers below match the \texttt{I3 Task Allocation} and \texttt{I3 Checker Signoff} sheets of the Excel plan.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{0.48\textwidth}p{0.18\textwidth}p{0.18\textwidth}}
+\toprule
+\textbf{Iteration 3 work} & \textbf{Owner} & \textbf{Independent checker}\\
+\midrule
+Worked example and mathematical answers & Rishita &  Kamya\\
+Core Bayesian and frequentist methods & Kamya & Vaibhavi\\
+Simulation, convergence, and stress tests & Rishita & Vaibhavi\\
+Cookie Cats analysis and numerical verification & Rishita & Vaibhavi\\
+Overleaf report and reproducibility review & Vaibhavi & Rishita\\
+\bottomrule
+\end{tabular}
+\caption{Iteration 3 task ownership and checking}
+\end{table}
+
+\section{Iteration 3 conclusion}
+The from-scratch Beta posterior, posterior moments, Monte Carlo probability, grid integration, credible interval, pooled $z$-test, sample-ratio test and normal-approximation check were applied to a small worked example, the Iteration 2 known-truth simulation (same data, $x_A=92$, $x_B=121$) and the real Cookie Cats retention data. All 45 rows of the verification table (Table~\ref{tab:verification}) pass: the deterministic results match exact fractions or the library at rounding level or at the stated quadrature tolerance (grid versus quadrature $5.0\times10^{-9}$ in the small example, $4.0\times10^{-7}$ in the simulation, $4.2\times10^{-8}$ and $2.9\times10^{-9}$ on the real data), and all Monte Carlo results are within three standard errors of their references. The error of the posterior mean falls with slope about $-1/2$ on log--log axes, the pooled $z$-test rejects 4.9\% of 1{,}000 null experiments, and the stress test with users in both arms confirms the variance formula and shows the independent-arm analysis becoming conservative. On Cookie Cats, the day-one difference is not significant (two-sided $p=0.074$), while day-seven retention favors \texttt{gate\_30} ($p=0.0016$, $P(p_B>p_A\mid\text{data})=0.0009$). The sample-ratio test flags the group sizes ($p=0.0086$); this is a question about assignment and logging that the data cannot answer, so the findings are reported as conditional on the design described.
+
+\nocite{*}
+\bibliographystyle{plain}
+\bibliography{references}
 \end{document}
