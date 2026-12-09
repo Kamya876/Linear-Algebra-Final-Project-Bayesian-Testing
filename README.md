@@ -9,6 +9,8 @@ experiment. The core methods are written with NumPy only; SciPy is used **only t
 ## Folder structure
 
 ```text
+├── run_pipeline.py           # ONE command: smoke tests -> Iteration 3 -> verification table -> Iteration 2
+├── tests/test_smoke.py       # fast checks (seed-0 counts, exact fractions, z-test, grid vs MC)
 ├── data/                     # cookie_cats.csv goes here (NOT tracked by Git, see "Dataset")
 ├── docs/
 │   ├── Iteration2and3_Report_Bayesian_AB_Testing.pdf   # combined Overleaf report
@@ -49,6 +51,16 @@ Download the Kaggle **Cookie Cats A/B Testing** dataset and save it as `data/coo
 
 ## Run (from the repository root)
 
+**Everything with one command**
+
+```bash
+python run_pipeline.py              # checks the dataset, runs all steps, stops at the first failure
+python run_pipeline.py --quick      # smoke tests only (seconds, no dataset needed)
+python run_pipeline.py --skip-iter2 # Iteration 3 only
+```
+
+The individual commands below do the same work step by step.
+
 **Iteration 3**
 
 ```bash
@@ -63,6 +75,12 @@ python src/make_verification_table.py   # writes docs/verification_table.(csv|te
 ```bash
 python -m src.run_all --csv data/cookie_cats.csv
 python -m src.hand_example
+```
+
+**Tests** (no dataset needed)
+
+```bash
+python tests/test_smoke.py           # or: pytest -q tests
 ```
 
 ## Reproducibility

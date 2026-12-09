@@ -1,5 +1,10 @@
-numpy>=1.25
-pandas
-matplotlib
-scipy
-openpyxl
+# Tested with: numpy 2.5, scipy 1.18, pandas 3.0, matplotlib 3.11, openpyxl 3.1 (Python 3.12)
+# Lower bounds = oldest versions the code needs; upper bounds stop a future major release
+# from silently changing results.
+numpy>=1.25,<3
+scipy>=1.10,<2
+pandas>=2.0,<4
+matplotlib>=3.7,<4
+openpyxl>=3.1,<4
+# optional: only needed to run tests with pytest (python tests/test_smoke.py works without it)
+# pytest>=8
