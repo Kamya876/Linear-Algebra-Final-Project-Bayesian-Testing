@@ -1,10 +1,3 @@
-"""Shared calculations for Bayesian A/B testing (Beta-Binomial model).
-
-Only numpy and scipy.stats are used. The z statistic, the posterior
-parameters, the posterior moments and the Monte Carlo estimator are
-implemented here from the derivations in docs/main.tex; scipy.stats is
-used only for tail probabilities, quantiles and Beta densities.
-"""
 import numpy as np
 from scipy import stats
 
@@ -45,7 +38,6 @@ def exact_prob_b_greater_a(a_a, b_a, a_b, b_b, grid_size=200_001):
     trapz = getattr(np, "trapezoid", None) or np.trapz
     return float(trapz(integrand, t))
 
-
 def two_proportion_z_test(x_a, n_a, x_b, n_b):
     """Two-sided pooled two-proportion z-test of H0: p_A = p_B."""
     if n_a <= 0 or n_b <= 0:
@@ -63,7 +55,6 @@ def two_proportion_z_test(x_a, n_a, x_b, n_b):
     p_value = 2 * stats.norm.sf(abs(z))
     return {"p_a": p_a, "p_b": p_b, "pooled": p_pool,
             "se": se, "z": z, "p_value": p_value}
-
 
 def theoretical_power(p_a, p_b, n_a, n_b, alpha=0.05):
     """Large-sample power of the pooled two-sided z-test at (p_A, p_B)."""
