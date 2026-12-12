@@ -15,6 +15,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from methods import (my_beta_posterior, my_credible_interval, my_grid_probability,  # noqa: E402
                      my_mc_probability, my_posterior_stats, my_weighted_posterior_mean,
                      my_z_steps, my_z_test)
+from common import (beta_posterior_parameters, beta_posterior_mean,  # noqa: E402
+                    beta_posterior_variance, theoretical_power, two_proportion_z_test)
+
+
+def assert_raises_value_error(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except ValueError:
+        return
+    raise AssertionError("Expected ValueError")
 
 
 def test_seed0_simulation_counts():
@@ -74,6 +84,37 @@ def test_monte_carlo_close_to_grid():
 def test_credible_interval_orders_and_covers_truth():
     lo, hi = my_credible_interval(93, 909, 122, 880, M=50_000, seed=0)
     assert lo < hi and lo < 0.02 < hi   # true difference is 0.02
+
+
+def test_shared_helpers_reject_invalid_inputs():
+    invalid_calls = [
+        (beta_posterior_parameters, (0, 1, 0, 10)),
+        (beta_posterior_parameters, (1, 1, 11, 10)),
+        (beta_posterior_parameters, (1, 1, 1.5, 10)),
+        (beta_posterior_mean, (np.nan, 1)),
+        (beta_posterior_variance, (1, np.inf)),
+        (two_proportion_z_test, (0, 0, 0, 10)),
+        (two_proportion_z_test, (-1, 10, 5, 10)),
+        (theoretical_power, (-0.1, 0.2, 100, 100)),
+        (theoretical_power, (0.1, 0.2, 100, 100, 0)),
+    ]
+    for fn, args in invalid_calls:
+        assert_raises_value_error(fn, *args)
+
+
+def test_from_scratch_methods_reject_invalid_inputs():
+    invalid_calls = [
+        (my_beta_posterior, (11, 10)),
+        (my_beta_posterior, (3, 10, 0, 1)),
+        (my_posterior_stats, (0, 1)),
+        (my_weighted_posterior_mean, (1, 0)),
+        (my_weighted_posterior_mean, (11, 10)),
+        (my_mc_probability, (4, 8, 6, 6, 0)),
+        (my_credible_interval, (4, 8, 6, 6, 1000, 0, 1)),
+        (my_z_steps, (11, 10, 5, 10)),
+    ]
+    for fn, args in invalid_calls:
+        assert_raises_value_error(fn, *args)
 
 
 def _run_all():

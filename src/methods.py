@@ -12,6 +12,42 @@ from math import erfc, lgamma, sqrt
 import numpy as np
 
 
+def _validate_positive_finite(value, name):
+    if isinstance(value, (bool, np.bool_)) or not np.isscalar(value):
+        raise ValueError(f"{name} must be a real number.")
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a real number.")
+    if not np.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be positive and finite.")
+    return value
+
+
+def _validate_beta_shapes(a, b):
+    return (_validate_positive_finite(a, "Beta shape a"),
+            _validate_positive_finite(b, "Beta shape b"))
+
+
+def _validate_nonnegative_integer(value, name):
+    if isinstance(value, (bool, np.bool_)) or not np.isscalar(value):
+        raise ValueError(f"{name} must be an integer.")
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be an integer.")
+    if not np.isfinite(numeric) or numeric < 0 or not numeric.is_integer():
+        raise ValueError(f"{name} must be a non-negative integer.")
+    return int(numeric)
+
+
+def _validate_positive_integer(value, name):
+    value = _validate_nonnegative_integer(value, name)
+    if value == 0:
+        raise ValueError(f"{name} must be positive.")
+    return value
+
+
 # ---------------------------------------------------------------------------
 # Step 2: conjugate update
 # Equation:  alpha = a + x,   beta = b + n - x      (Beta-Binomial conjugacy)
@@ -22,10 +58,12 @@ def my_beta_posterior(x, n, a=1.0, b=1.0):
     x: number of successes (clicks / returns), n: number of trials,
     a, b: Beta prior shapes.
     """
-    if not (0 <= x <= n):
+    x = _validate_nonnegative_integer(x, "x")
+    n = _validate_nonnegative_integer(n, "n")
+    a = _validate_positive_finite(a, "a")
+    b = _validate_positive_finite(b, "b")
+    if x > n:
         raise ValueError("Successes must be between 0 and n.")
-    if a <= 0 or b <= 0:
-        raise ValueError("Prior parameters must be positive.")
     return a + x, b + n - x
 
 
@@ -36,6 +74,7 @@ def my_beta_posterior(x, n, a=1.0, b=1.0):
 # ---------------------------------------------------------------------------
 def my_posterior_stats(a_post, b_post):
     """Mean and variance of a Beta(a_post, b_post) distribution."""
+    a_post, b_post = _validate_beta_shapes(a_post, b_post)
     s = a_post + b_post
     mean = a_post / s
     variance = (a_post * b_post) / (s ** 2 * (s + 1))
@@ -49,6 +88,12 @@ def my_posterior_stats(a_post, b_post):
 # ---------------------------------------------------------------------------
 def my_weighted_posterior_mean(x, n, a=1.0, b=1.0):
     """Posterior mean written as prior mean and data mean with weights."""
+    x = _validate_nonnegative_integer(x, "x")
+    n = _validate_positive_integer(n, "n")
+    a = _validate_positive_finite(a, "a")
+    b = _validate_positive_finite(b, "b")
+    if x > n:
+        raise ValueError("Successes must be between 0 and n.")
     w = n / (a + b + n)
     return (1 - w) * (a / (a + b)) + w * (x / n)
 
@@ -60,6 +105,9 @@ def my_weighted_posterior_mean(x, n, a=1.0, b=1.0):
 # ---------------------------------------------------------------------------
 def my_mc_probability(a_A, b_A, a_B, b_B, M=100000, seed=0):
     """Estimate P(pB > pA | data); returns (q_hat, standard_error)."""
+    a_A, b_A = _validate_beta_shapes(a_A, b_A)
+    a_B, b_B = _validate_beta_shapes(a_B, b_B)
+    M = _validate_positive_integer(M, "M")
     rng = np.random.default_rng(seed)
     samples_A = rng.beta(a_A, b_A, size=M)
     samples_B = rng.beta(a_B, b_B, size=M)
@@ -75,7 +123,11 @@ def my_mc_probability(a_A, b_A, a_B, b_B, M=100000, seed=0):
 # ---------------------------------------------------------------------------
 def my_credible_interval(a_A, b_A, a_B, b_B, M=200000, seed=0, level=0.95):
     """Equal-tailed credible interval for pB - pA from posterior draws."""
-    if not 0 < level < 1:
+    a_A, b_A = _validate_beta_shapes(a_A, b_A)
+    a_B, b_B = _validate_beta_shapes(a_B, b_B)
+    M = _validate_positive_integer(M, "M")
+    level = _validate_positive_finite(level, "level")
+    if not level < 1:
         raise ValueError("Credible level must be between 0 and 1.")
     rng = np.random.default_rng(seed)
     samples_A = rng.beta(a_A, b_A, size=M)
@@ -96,9 +148,11 @@ def my_credible_interval(a_A, b_A, a_B, b_B, M=200000, seed=0, level=0.95):
 # ---------------------------------------------------------------------------
 def my_z_steps(x_A, n_A, x_B, n_B):
     """Return every intermediate quantity of the z-test as a dict."""
-    if n_A <= 0 or n_B <= 0:
-        raise ValueError("Group sizes must be positive.")
-    if not (0 <= x_A <= n_A and 0 <= x_B <= n_B):
+    x_A = _validate_nonnegative_integer(x_A, "x_A")
+    n_A = _validate_positive_integer(n_A, "n_A")
+    x_B = _validate_nonnegative_integer(x_B, "x_B")
+    n_B = _validate_positive_integer(n_B, "n_B")
+    if x_A > n_A or x_B > n_B:
         raise ValueError("Invalid success counts.")
     p_A, p_B = x_A / n_A, x_B / n_B
     p_pool = (x_A + x_B) / (n_A + n_B)
@@ -124,6 +178,8 @@ def my_z_test(x_A, n_A, x_B, n_B):
 # ---------------------------------------------------------------------------
 def my_beta_pdf(x, a, b):
     """Beta(a, b) density evaluated on an array x in [0, 1]."""
+    a = _validate_positive_finite(a, "a")
+    b = _validate_positive_finite(b, "b")
     x = np.asarray(x, dtype=float)
     log_const = lgamma(a + b) - lgamma(a) - lgamma(b)
     out = np.zeros_like(x)
@@ -148,6 +204,10 @@ def my_trapezoid(y, x):
 
 
 def my_posterior_total_mass(a_post, b_post, grid_size=10001):
+    a_post, b_post = _validate_beta_shapes(a_post, b_post)
+    grid_size = _validate_positive_integer(grid_size, "grid_size")
+    if grid_size < 2:
+        raise ValueError("Grid size must be at least 2.")
     grid = np.linspace(0, 1, grid_size)
     return my_trapezoid(my_beta_pdf(grid, a_post, b_post), grid)
 
@@ -165,8 +225,9 @@ def my_grid_probability(a_A, b_A, a_B, b_B, grid_size=10001, auto_window=False):
     (the mass outside is below 1e-30), which keeps the grid spacing small
     compared with the posterior width when n is large (e.g. Cookie Cats).
     """
-    if min(a_A, b_A, a_B, b_B) <= 0:
-        raise ValueError("Beta parameters must be positive.")
+    a_A, b_A = _validate_beta_shapes(a_A, b_A)
+    a_B, b_B = _validate_beta_shapes(a_B, b_B)
+    grid_size = _validate_positive_integer(grid_size, "grid_size")
     if grid_size < 3:
         raise ValueError("Grid size must be at least 3.")
     lo, hi = 0.0, 1.0
@@ -189,6 +250,13 @@ def my_grid_probability(a_A, b_A, a_B, b_B, grid_size=10001, auto_window=False):
 # ---------------------------------------------------------------------------
 def my_srm_test(n_A, n_B, share_A=0.5):
     """Sample-ratio-mismatch z-test: returns (z, two-sided p)."""
+    n_A = _validate_nonnegative_integer(n_A, "n_A")
+    n_B = _validate_nonnegative_integer(n_B, "n_B")
+    share_A = _validate_positive_finite(share_A, "share_A")
+    if share_A >= 1:
+        raise ValueError("share_A must be between zero and one.")
+    if n_A + n_B == 0:
+        raise ValueError("Total sample size must be positive.")
     n = n_A + n_B
     z = (n_A - n * share_A) / sqrt(n * share_A * (1 - share_A))
     return z, erfc(abs(z) / sqrt(2))
@@ -199,6 +267,12 @@ def my_srm_test(n_A, n_B, share_A=0.5):
 # Equation:  min_g { n_g p_pool, n_g (1 - p_pool) }  >= 10
 # ---------------------------------------------------------------------------
 def my_normal_approx_min_count(x_A, n_A, x_B, n_B):
+    x_A = _validate_nonnegative_integer(x_A, "x_A")
+    n_A = _validate_positive_integer(n_A, "n_A")
+    x_B = _validate_nonnegative_integer(x_B, "x_B")
+    n_B = _validate_positive_integer(n_B, "n_B")
+    if x_A > n_A or x_B > n_B:
+        raise ValueError("Success counts must be between zero and sample size.")
     p_pool = (x_A + x_B) / (n_A + n_B)
     return min(n_A * p_pool, n_A * (1 - p_pool), n_B * p_pool, n_B * (1 - p_pool))
 
