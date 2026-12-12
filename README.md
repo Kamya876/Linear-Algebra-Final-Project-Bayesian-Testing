@@ -161,7 +161,7 @@ python src/make_verification_table.py
 | `run_real.py` | Cookie Cats analysis, cleaning log, and SciPy comparison |
 | `make_verification_table.py` | Generates `docs/verification_table.csv` and `docs/verification_table.tex` |
 
-### Iteration 2 (Unchanged)
+### Iteration 2
 
 ```bash
 python -m src.run_all --csv data/cookie_cats.csv
