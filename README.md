@@ -1,7 +1,7 @@
 
 # DS5020 Final Project — Bayesian A/B Testing (Project 7)
 
-**Iterations 2 & 3 | Fall 2026**
+
 
 Bayesian A/B testing with the Beta–Binomial model, Monte Carlo estimation, numerical integration, and the pooled two-proportion z-test, applied to a known-truth simulation and to the Cookie Cats experiment.
 
