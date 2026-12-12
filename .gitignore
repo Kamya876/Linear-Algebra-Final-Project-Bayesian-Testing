@@ -8,3 +8,4 @@ data/*.csv
 *.toc
 *.bbl
 *.blg
+!data/cookie_cats.csv
